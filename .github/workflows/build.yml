@@ -1,17 +1,26 @@
-# Workflow build #ice bear++ (varian spoof, cabang icebear-spoof).
-# Cara pakai: jalankan dari tab Actions > Run workflow, ketik nama kernel,
-# lalu Run. Workflow ini SELALU build source dari branch icebear-spoof
-# (checkout pakai ref: icebear-spoof), jadi branch yang dipilih di
-# "Use workflow from" tidak berpengaruh. Hasilnya sama dengan build yang
-# sudah dites: BakaSU + NoMount v2.2.0, fake uname, CIP137-ST21,
-# nama kernel sesuai isian kernel_name.
+# Workflow build #ice bear++ varian KernelSU Next (EKSPERIMENTAL).
+# Cara pakai (Burcang, di fork sendiri): taruh file ini di
+# .github/workflows/ fork kamu, lalu jalankan dari tab Actions >
+# Run workflow, ketik nama kernel, lalu Run. Workflow ini SELALU build
+# source dari branch icebear-spoof (checkout pakai ref: icebear-spoof),
+# jadi branch yang dipilih di "Use workflow from" tidak berpengaruh.
+# Hasilnya: KernelSU Next v3.4.0-legacy + NoMount v2.3.1, fake uname,
+# CIP137-ST21, nama kernel sesuai isian kernel_name.
+# PENTING: Next yang dipakai HANYA v3.4.0-legacy (lini legacy untuk
+# kernel 4.19). JANGAN pakai v3.4.2 — versi itu pernah bootloop di gale
+# dan sudah dihapus, tidak boleh dibuat lagi.
+# PENTING: File ini TIDAK menyentuh repo Amanda (Krisnaa19). File ini
+# hanya untuk dipakai di fork Burcang. Repo Amanda tidak diubah sama
+# sekali oleh workflow ini.
+# Cara kerja: fork membawa BakaSU (KernelSU/ + symlink drivers/kernelsu).
+# Workflow melepas BakaSU, lalu ambil KernelSU Next v3.4.0-legacy dan
+# pasang symlink drivers/kernelsu -> KernelSU-Next/kernel. Patch manual
+# hook di source kernel (mis. ksu_handle_sys_reboot di kernel/reboot.c)
+# sudah ada dari BakaSU dan diterima oleh Kbuild Next, jadi build bisa
+# jalan mode Manual hook.
 # Build kernel dialihkan ke build.log (bukan ke log Actions langsung) supaya
 # clang tidak kena "LLVM ERROR: IO failure on output stream: Broken pipe".
-# PENTING: Kbuild BakaSU (KernelSU/kernel/Kbuild) menghentikan build kalau
-# KernelSU/.git tidak ada (dia menuntut BakaSU sebagai git submodule).
-# Repo ini menyimpan BakaSU sebagai file biasa, jadi workflow membuat
-# file pointer KernelSU/.git ke .git repo ini sebelum build.
-name: "Build #ice bear++"
+name: "Build #ice bear++ Next"
 
 on:
   workflow_dispatch:
@@ -32,16 +41,30 @@ jobs:
           fetch-depth: 1
           ref: icebear-spoof
 
-      - name: Fix BakaSU submodule check
+      - name: Switch to KernelSU Next v3.4.0-legacy
         run: |
-          # BakaSU's KernelSU/kernel/Kbuild stops the build unless KernelSU/.git
-          # exists ("You should use BakaSU as a git submodule instead of copying
-          # code directly"). The repo vendors BakaSU as plain files, so create
-          # a .git pointer file so the check passes and the Kbuild version
-          # queries (rev-list, describe, rev-parse) work against this repo.
-          GIT_DIR=$(git rev-parse --absolute-git-dir)
-          printf 'gitdir: %s\n' "$GIT_DIR" > KernelSU/.git
-          test -e KernelSU/.git && echo "KernelSU/.git created: $(cat KernelSU/.git)"
+          # Fork ini membawa BakaSU (KernelSU/ + symlink drivers/kernelsu).
+          # Ganti ke KernelSU Next lini legacy v3.4.0-legacy — SATU-SATUNYA
+          # Next yang jalan di kernel 4.19. JANGAN pakai v3.4.2 (pernah
+          # bootloop di gale, sudah dihapus).
+          # 1. Lepas integrasi BakaSU.
+          rm -f drivers/kernelsu
+          rm -rf KernelSU
+          # 2. Ambil KernelSU Next v3.4.0-legacy.
+          git clone --depth 1 --branch v3.4.0-legacy https://github.com/KernelSU-Next/KernelSU-Next.git KernelSU-Next
+          git -C KernelSU-Next describe --tags
+          test -d KernelSU-Next/kernel
+          # 3. Pasang symlink drivers/kernelsu -> KernelSU-Next/kernel.
+          ln -s ../KernelSU-Next/kernel drivers/kernelsu
+          test -L drivers/kernelsu
+          test -f drivers/kernelsu/Kconfig
+          echo "kernelsu -> $(readlink drivers/kernelsu)"
+          # 4. Pastikan entri Makefile/Kconfig ada (sudah ada dari BakaSU,
+          # tapi verifikasi; tambah kalau hilang).
+          grep -q "kernelsu" drivers/Makefile || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
+          grep -q 'source "drivers/kernelsu/Kconfig"' drivers/Kconfig || sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+          grep "kernelsu" drivers/Makefile
+          grep "drivers/kernelsu/Kconfig" drivers/Kconfig
 
       - name: Install deps
         run: |
@@ -99,7 +122,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: build-log
+          name: build-log-next
           path: build.log
           if-no-files-found: ignore
 
@@ -196,7 +219,7 @@ jobs:
           #dump_boot; # unpack ramdisk since it is the new first stage init ramdisk where overlay.d must go
 
           #write_boot;
-          ## end init_boot install
+          ## end boot install
 
 
           ## vendor_kernel_boot shell variables
@@ -244,15 +267,15 @@ jobs:
           touch AnyKernel3/modules/.placeholder AnyKernel3/patch/.placeholder AnyKernel3/ramdisk/.placeholder
           cd AnyKernel3
           rm -rf .git .github
-          zip -r9 ../icebear-spoof.zip . -x '.git*'
+          zip -r9 ../icebear-next.zip . -x '.git*'
           cd ..
-          test -f icebear-spoof.zip
-          ls -lh icebear-spoof.zip
-          unzip -t icebear-spoof.zip
+          test -f icebear-next.zip
+          ls -lh icebear-next.zip
+          unzip -t icebear-next.zip
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: icebear-spoof
-          path: icebear-spoof.zip
+          name: icebear-next
+          path: icebear-next.zip
           if-no-files-found: error
