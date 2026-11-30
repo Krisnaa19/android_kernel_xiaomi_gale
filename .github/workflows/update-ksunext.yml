@@ -1,0 +1,22 @@
+name: Update KernelSU Next Driver
+on:
+  workflow_dispatch:
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Update KernelSU Next Driver
+        run: |
+          rm -rf KernelSU
+          git clone --depth 1 https://github.com/KernelSU-Next/KernelSU-Next.git /tmp/ksunext
+          cp -r /tmp/ksunext/kernel KernelSU
+          rm -rf /tmp/ksunext
+      - name: Commit and Push
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add KernelSU
+          git commit -m "Update KernelSU Next driver" || echo "No changes"
+          git push
